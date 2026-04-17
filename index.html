@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prisma Flow - Gestão de Mobilidade</title>
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Map Container -->
+    <div id="map"></div>
+    <!-- Login Modal -->
+    <div id="login-modal" class="modal">
+        <div class="modal-content glass-panel login-panel">
+            <div class="logo login-logo">
+                <img src="logo-prismaflow.png" alt="PrismaFlow Logo">
+            </div>
+            <p class="login-subtitle">Acesso ao Sistema</p>
+            <form id="login-form">
+                <div class="input-group">
+                    <i class="ph ph-user"></i>
+                    <input type="text" id="username" placeholder="Usuário" required>
+                </div>
+                <div class="input-group">
+                    <i class="ph ph-lock"></i>
+                    <input type="password" id="password" placeholder="Senha" required>
+                </div>
+                <button type="submit" class="primary-btn">Entrar</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Top Hub Container (Fixed Grid for Header Elements) -->
+    <div class="top-hub-container">
+        <header class="glass-panel top-bar">
+            <div class="logo">
+                <img src="logo-prismaflow.png" alt="PrismaFlow Logo">
+            </div>
+            <button class="icon-card-btn profile-btn" onclick="openNotifications()">
+                <i class="ph ph-bell"></i>
+            </button>
+        </header>
+
+        <!-- Navigation Info Banner (Show when routing) -->
+        <div id="nav-info-banner" class="nav-info-banner hidden glass-panel">
+            <div class="nav-icon">
+                <i class="ph-fill ph-navigation-arrow"></i>
+            </div>
+            <div class="nav-text">
+                <h4 id="nav-dest-name">Destino</h4>
+                <div class="nav-metrics">
+                    <span id="nav-speed"><i class="ph ph-speedometer"></i> 32 km/h</span>
+                    <span id="nav-eta"><i class="ph ph-clock"></i> 12 min</span>
+                </div>
+            </div>
+            <button class="close-nav" onclick="stopNavigation()"><i class="ph ph-x"></i></button>
+        </div>
+
+        <!-- Float Alerts Banner (Hidden by default) -->
+        <div id="emergency-banner" class="emergency-banner hidden">
+            <i class="ph-fill ph-warning-circle"></i>
+            <div style="flex: 1;">
+                <p><strong>ALERTA DE SEGURANÇA</strong></p>
+                <p style="font-size: 0.85rem;">Trem da EFC se aproximando, desvio acionado automaticamente.</p>
+            </div>
+            <button onclick="closeBanner()"><i class="ph ph-x"></i></button>
+        </div>
+    </div>
+
+    <!-- Temporal Notifications (Toasts/Banners) -->
+    <div id="notification-area" class="notification-area"></div>
+
+    <!-- Floating Actions (outside bottom-sheet) -->
+    <button id="floating-carpool-btn" class="floating-carpool-main" onclick="openCarpool()">
+        <i class="ph ph-users"></i>
+    </button>
+    <button id="floating-qr-btn" class="floating-qr-main" onclick="openFullscreenQR()">
+        <i class="ph ph-qr-code"></i>
+    </button>
+
+    <!-- Bottom Sheet / Hub -->
+    <main class="bottom-sheet glass-panel" id="bottom-sheet">
+        <div class="drag-handle"></div>        
+        <!-- Tabs -->
+        <div class="tabs">
+            <button class="tab active" data-target="routing">
+                <i class="ph ph-navigation-arrow"></i>
+                <span>Navegação</span>
+            </button>
+            <button class="tab" data-target="clearance">
+                <i class="ph ph-road-horizon"></i>
+                <span>Liberação de Via</span>
+            </button>
+            <button class="tab" data-target="reports">
+                <i class="ph ph-warning-diamond"></i>
+                <span>Reportar</span>
+            </button>
+        </div>
+
+        <div class="tab-content-container">
+            <!-- Routing Tab -->
+            <div id="routing" class="tab-content active">
+                <!-- Vehicle Badge (shown after QR scan) -->
+                <div id="vehicle-badge" class="vehicle-badge" style="display:none;">
+                    <i class="ph-fill ph-check-circle"></i>
+                    <span id="vehicle-name">Caminhonete V-402</span>
+                </div>
+
+                <!-- Locked state (before QR scan) -->
+                <div id="nav-locked" class="nav-locked-overlay">
+                    <div class="lock-icon">
+                        <i class="ph ph-lock-simple"></i>
+                    </div>
+                    <p>Escaneie o QR Code do veículo para desbloquear a navegação e definir seu destino.</p>
+                    <button class="scan-inline-btn" onclick="openFullscreenQR()">
+                        <i class="ph ph-qr-code"></i>
+                        Escanear QR Code
+                    </button>
+                </div>
+
+                <!-- Unlocked state (after QR scan) -->
+                <div id="nav-unlocked" style="display:none;">
+                    <h4 style="margin-bottom: 8px;">Destinos Ponta da Madeira</h4>
+                    <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 16px;">Selecione um ponto para traçar a rota.</p>
+                    <div class="destination-list">
+                        <button class="dest-item" onclick="startNavigation('virador')">
+                            <i class="ph-fill ph-train"></i>
+                            <div class="dest-info">
+                                <span>Virador de Vagões</span>
+                                <small>Pátio Ferroviário</small>
+                            </div>
+                            <i class="ph ph-caret-right"></i>
+                        </button>
+                        <button class="dest-item" onclick="startNavigation('pier1')">
+                            <i class="ph-fill ph-boat"></i>
+                            <div class="dest-info">
+                                <span>Píer I</span>
+                                <small>Embarque Norte</small>
+                            </div>
+                            <i class="ph ph-caret-right"></i>
+                        </button>
+                        <button class="dest-item" onclick="startNavigation('patio')">
+                            <i class="ph-fill ph-circles-three-plus"></i>
+                            <div class="dest-info">
+                                <span>Pátio de Estocagem</span>
+                                <small>Pátio Sul</small>
+                            </div>
+                            <i class="ph ph-caret-right"></i>
+                        </button>
+                        <button class="dest-item" onclick="startNavigation('admin')">
+                            <i class="ph-fill ph-buildings"></i>
+                            <div class="dest-info">
+                                <span>Administração</span>
+                                <small>Prédio Central</small>
+                            </div>
+                            <i class="ph ph-caret-right"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Clearance Tab -->
+            <div id="clearance" class="tab-content">
+                <h4>Liberação de Via</h4>
+                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 20px;">Tire uma foto da via para comprovar que está livre e remover o bloqueio do mapa para todos os usuários.</p>
+                <div class="clearance-card">
+                    <div class="clearance-icon">
+                        <i class="ph ph-road-horizon"></i>
+                    </div>
+                    <div class="clearance-info">
+                        <span>Comprovante Digital</span>
+                        <small>Capture e libere a via</small>
+                    </div>
+                </div>
+                <button class="primary-btn" onclick="simulateCamera()" style="margin-top: 16px;">
+                    <i class="ph ph-camera"></i>
+                    Abrir Câmera
+                </button>
+            </div>
+
+            <!-- Reports Tab -->
+            <div id="reports" class="tab-content">
+                <h4>Reportar Incidente na Via</h4>
+                <div class="grid-actions">
+                    <button class="action-btn icon-card-btn warning" onclick="reportIncident('Manutenção reportada. Via mapeada.')">
+                        <i class="ph ph-wrench"></i>
+                        <span>Manutenção</span>
+                    </button>
+                    <button class="action-btn icon-card-btn danger" onclick="triggerEmergencyBanner()">
+                        <i class="ph-fill ph-warning-circle"></i>
+                        <span>Cuidado</span>
+                    </button>
+                    <button class="action-btn icon-card-btn caution" onclick="reportIncident('Equipamento lento listado. Alerta enviado.')">
+                        <i class="ph ph-truck"></i>
+                        <span>Maquinário</span>
+                    </button>
+                    <button class="action-btn icon-card-btn info" onclick="reportIncident('Alagamento registrado. Rota evitada.')">
+                        <i class="ph ph-drop"></i>
+                        <span>Alagamento</span>
+                    </button>
+                </div>
+                
+                <div id="custom-report-area" class="custom-report-inline">
+                    <button class="action-btn icon-card-btn" id="custom-report-toggle" style="width:100%;" onclick="toggleCustomReport()">
+                        <i class="ph ph-chat-text"></i>
+                        <span>Reporte Personalizado</span>
+                    </button>
+                    <div id="custom-report-expand" class="custom-report-expand hidden">
+                        <textarea id="custom-report-text" placeholder="Descreva o incidente ou obstáculo na via..." rows="3"></textarea>
+                        <button class="primary-btn" onclick="sendCustomReport()">Enviar Reporte</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Fullscreen QR Scanner -->
+    <div id="fullscreen-qr-modal" class="fullscreen-modal hidden">
+        <div class="cam-topbar">
+            <button class="back-btn" onclick="closeFullscreenQR()"><i class="ph ph-arrow-left"></i></button>
+            <span class="cam-title">Escanear QR da Frota</span>
+        </div>
+        <div class="cam-body">
+            <video id="qr-video" class="cam-bg-video" autoplay playsinline muted></video>
+            <div class="cam-viewfinder" id="qr-viewfinder">
+                <div class="vf-corner tl"></div>
+                <div class="vf-corner tr"></div>
+                <div class="vf-corner bl"></div>
+                <div class="vf-corner br"></div>
+                <div class="scan-line-full"></div>
+                <i class="ph ph-qr-code cam-hint-icon" id="qr-hint-icon"></i>
+            </div>
+            <p class="cam-instruction" id="qr-instruction">Posicione o QR Code do veículo dentro da área</p>
+            <button class="cam-capture-btn" id="qr-capture-btn" onclick="simulateQRScanFull()">
+                <div class="cam-capture-ring"></div>
+            </button>
+        </div>
+        <!-- Face ID style overlays (centered) -->
+        <div id="qr-fail-full" class="qr-overlay-result hidden">
+            <div class="qr-result-card fail">
+                <i class="ph-fill ph-x-circle"></i>
+                <p>Imagem borrada</p>
+                <small>Reposicione e tente novamente</small>
+            </div>
+        </div>
+        <div id="qr-success-full" class="qr-overlay-result hidden">
+            <div class="qr-result-card success">
+                <i class="ph-fill ph-check-circle"></i>
+                <p>Caminhonete V-402</p>
+                <small>Ve&#237;culo vinculado com sucesso</small>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fullscreen Camera (Comprovante Digital) -->
+    <div id="camera-modal" class="fullscreen-modal hidden">
+        <div class="cam-topbar">
+            <button class="back-btn" onclick="closeModal()"><i class="ph ph-arrow-left"></i></button>
+            <span class="cam-title">Comprovante Digital</span>
+        </div>
+        <div class="cam-body">
+            <video id="cam-video" class="cam-bg-video" autoplay playsinline muted></video>
+            <div class="cam-viewfinder wide" id="cam-viewfinder">
+                <div class="vf-corner tl"></div>
+                <div class="vf-corner tr"></div>
+                <div class="vf-corner bl"></div>
+                <div class="vf-corner br"></div>
+                <i class="ph ph-camera cam-hint-icon" id="cam-hint-icon"></i>
+            </div>
+            <p class="cam-instruction">Enquadre a via e capture o comprovante</p>
+            <button class="cam-capture-btn" onclick="confirmUnlock()">
+                <div class="cam-capture-ring"></div>
+            </button>
+        </div>
+    </div>
+
+    <!-- Notifications Fullscreen Page -->
+    <div id="notifications-page" class="fullscreen-modal hidden">
+        <div class="cam-topbar">
+            <button class="back-btn" onclick="closeNotifications()"><i class="ph ph-arrow-left"></i></button>
+            <span class="cam-title">Notificações</span>
+        </div>
+        <div class="notif-body">
+            <section class="notif-section">
+                <h3 class="notif-section-title"><i class="ph-fill ph-warning-circle"></i> Prioritárias</h3>
+                <div class="notif-empty">
+                    <i class="ph ph-bell-slash"></i>
+                    <p>Sem notificações pendentes</p>
+                </div>
+            </section>
+            <section class="notif-section">
+                <h3 class="notif-section-title"><i class="ph ph-clock-counter-clockwise"></i> Recentes</h3>
+                <div id="notif-history-list" class="notif-list">
+                    <!-- Populated by JS -->
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- Mobilidade sob Demanda (Caronas) Fullscreen -->
+    <div id="carpool-modal" class="fullscreen-modal hidden">
+        <div class="cam-topbar">
+            <button class="back-btn" onclick="closeCarpool()"><i class="ph ph-arrow-left"></i></button>
+            <span class="cam-title">Mobilidade sob Demanda</span>
+        </div>
+        <div class="modal-body-scrollable">
+            <div class="carpool-header glass-panel" style="padding: 24px; margin-bottom: 24px;">
+                <h4 style="margin-bottom: 12px;"><i class="ph-fill ph-users-three" style="color: var(--cyan); margin-right: 6px;"></i>Sua Equipe Precisa se Deslocar?</h4>
+                <p style="font-size: 0.9rem; color: var(--text-muted); line-height: 1.5;">O algoritmo PrismaFlow otimiza o uso da frota cruzando horários de turnos e destinos em comum, organizando rotas compartilhadas de forma preditiva.</p>
+                <button id="request-carpool-btn" class="primary-btn" style="margin-top: 16px;" onclick="requestCarpool()"><i class="ph ph-magnifying-glass"></i> Solicitar Transporte</button>
+            </div>
+            
+            <section class="notif-section">
+                <h3 class="notif-section-title"><i class="ph-fill ph-car-profile"></i> Veículos Próximos Ativos</h3>
+                <div class="notif-list">
+                    <div class="dest-item" style="background: rgba(255,255,255,0.85); border-left: 3px solid var(--cyan);">
+                        <i class="ph-fill ph-van" style="color: var(--cyan); font-size: 1.8rem;"></i>
+                        <div class="dest-info">
+                            <span>Van V-105 (4 Vagas)</span>
+                            <small>Rota: Portaria &rarr; Píer I (3 min)</small>
+                        </div>
+                        <button class="action-btn icon-card-btn" style="margin-left:auto;" onclick="joinCarpool('pier1', 'Van V-105')"><i class="ph ph-plus"></i></button>
+                    </div>
+                    <div class="dest-item" style="background: rgba(255,255,255,0.85); border-left: 3px solid var(--success);">
+                        <i class="ph-fill ph-car" style="color: var(--success); font-size: 1.8rem;"></i>
+                        <div class="dest-info">
+                            <span>Caminhonete (1 Vaga)</span>
+                            <small>Rota: Pátio &rarr; Administração</small>
+                        </div>
+                        <button class="action-btn icon-card-btn" style="margin-left:auto;" onclick="joinCarpool('admin', 'Caminhonete')"><i class="ph ph-plus"></i></button>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
